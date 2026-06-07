@@ -1,5 +1,5 @@
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.db.models import AgentProfile, AssetOpportunity, CityCode, CityModel, DecisionResult, MarketSnapshot, PortfolioState
 
@@ -9,11 +9,28 @@ class CityRepository:
         self.session = session
 
     def list_cities(self) -> list[CityModel]:
-        stmt = select(CityModel).where(CityModel.is_active.is_(True)).order_by(CityModel.name)
+        stmt = (
+            select(CityModel)
+            .where(CityModel.is_active.is_(True))
+            .options(
+                selectinload(CityModel.neighborhoods),
+                selectinload(CityModel.asset_rules),
+                selectinload(CityModel.macro_scenarios),
+            )
+            .order_by(CityModel.name)
+        )
         return list(self.session.scalars(stmt))
 
     def get_by_code(self, city_code: CityCode) -> CityModel | None:
-        stmt = select(CityModel).where(CityModel.code == city_code)
+        stmt = (
+            select(CityModel)
+            .where(CityModel.code == city_code)
+            .options(
+                selectinload(CityModel.neighborhoods),
+                selectinload(CityModel.asset_rules),
+                selectinload(CityModel.macro_scenarios),
+            )
+        )
         return self.session.scalar(stmt)
 
     def get_detail(self, city_id) -> CityModel | None:

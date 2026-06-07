@@ -111,6 +111,15 @@ learning_signal_type_enum = sa.Enum(
     native_enum=False,
     length=32,
 )
+macro_scenario_name_enum = sa.Enum(
+    "baseline",
+    "upside",
+    "downside",
+    "stress",
+    name="macroscenarioname",
+    native_enum=False,
+    length=32,
+)
 
 
 def upgrade() -> None:
@@ -155,6 +164,91 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index("ix_simulation_runs_city_cycle_date", "simulation_runs", ["city_id", "cycle_date"], unique=False)
+    op.create_table(
+        "city_neighborhoods",
+        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("city_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("name", sa.String(length=120), nullable=False),
+        sa.Column("slug", sa.String(length=140), nullable=False),
+        sa.Column("district", sa.String(length=120), nullable=True),
+        sa.Column("demand_score", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("supply_constraint_score", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("liquidity_score", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("regulatory_friction_score", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("price_index", sa.Numeric(precision=8, scale=4), nullable=False),
+        sa.Column("rent_growth_bias", sa.Numeric(precision=8, scale=4), nullable=False),
+        sa.Column("development_intensity", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("primary_asset_types", postgresql.ARRAY(sa.String(length=32)), nullable=False),
+        sa.Column("demand_drivers", postgresql.ARRAY(sa.String(length=120)), nullable=False),
+        sa.Column("risk_notes", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("is_active", sa.Boolean(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["city_id"], ["cities.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("city_id", "slug", name="uq_city_neighborhoods_city_slug"),
+    )
+    op.create_index(
+        "ix_city_neighborhoods_city_scores",
+        "city_neighborhoods",
+        ["city_id", "demand_score", "supply_constraint_score"],
+        unique=False,
+    )
+    op.create_table(
+        "city_asset_rules",
+        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("city_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("asset_type", asset_type_enum, nullable=False),
+        sa.Column("acquisition_friction_score", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("zoning_friction_score", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("transaction_tax_rate", sa.Numeric(precision=8, scale=4), nullable=False),
+        sa.Column("closing_days_min", sa.Integer(), nullable=False),
+        sa.Column("closing_days_max", sa.Integer(), nullable=False),
+        sa.Column("base_yield_min", sa.Numeric(precision=8, scale=4), nullable=False),
+        sa.Column("base_yield_max", sa.Numeric(precision=8, scale=4), nullable=False),
+        sa.Column("appreciation_min", sa.Numeric(precision=8, scale=4), nullable=False),
+        sa.Column("appreciation_max", sa.Numeric(precision=8, scale=4), nullable=False),
+        sa.Column("liquidity_baseline", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("risk_baseline", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("leverage_max", sa.Numeric(precision=5, scale=2), nullable=False),
+        sa.Column("renovation_uplift", sa.Numeric(precision=8, scale=4), nullable=False),
+        sa.Column("regulatory_notes", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("is_active", sa.Boolean(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["city_id"], ["cities.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("city_id", "asset_type", name="uq_city_asset_rules_city_asset_type"),
+    )
+    op.create_index("ix_city_asset_rules_city_asset_type", "city_asset_rules", ["city_id", "asset_type"], unique=False)
+    op.create_table(
+        "city_macro_scenarios",
+        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("city_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("name", macro_scenario_name_enum, nullable=False),
+        sa.Column("interest_rate_pressure", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("capital_availability", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("construction_cost_pressure", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("employment_momentum", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("political_risk", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("currency_volatility", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("demand_multiplier", sa.Numeric(precision=6, scale=4), nullable=False),
+        sa.Column("supply_pressure", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("probability_weight", sa.Numeric(precision=5, scale=4), nullable=False),
+        sa.Column("scenario_notes", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("is_active", sa.Boolean(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["city_id"], ["cities.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("city_id", "name", name="uq_city_macro_scenarios_city_name"),
+    )
+    op.create_index(
+        "ix_city_macro_scenarios_city_probability",
+        "city_macro_scenarios",
+        ["city_id", "probability_weight"],
+        unique=False,
+    )
     op.create_table(
         "market_snapshots",
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
@@ -201,6 +295,7 @@ def upgrade() -> None:
         "asset_opportunities",
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("city_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("neighborhood_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("simulation_run_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("external_ref", sa.String(length=128), nullable=False),
         sa.Column("title", sa.String(length=240), nullable=False),
@@ -220,6 +315,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.ForeignKeyConstraint(["city_id"], ["cities.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["neighborhood_id"], ["city_neighborhoods.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["simulation_run_id"], ["simulation_runs.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("city_id", "external_ref", name="uq_asset_opportunities_city_external_ref"),
@@ -402,5 +498,11 @@ def downgrade() -> None:
     op.drop_index("ix_market_snapshots_city_snapshot_date", table_name="market_snapshots")
     op.drop_table("market_snapshots")
     op.drop_index("ix_simulation_runs_city_cycle_date", table_name="simulation_runs")
+    op.drop_index("ix_city_macro_scenarios_city_probability", table_name="city_macro_scenarios")
+    op.drop_table("city_macro_scenarios")
+    op.drop_index("ix_city_asset_rules_city_asset_type", table_name="city_asset_rules")
+    op.drop_table("city_asset_rules")
+    op.drop_index("ix_city_neighborhoods_city_scores", table_name="city_neighborhoods")
+    op.drop_table("city_neighborhoods")
     op.drop_table("simulation_runs")
     op.drop_table("cities")

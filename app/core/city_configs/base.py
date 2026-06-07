@@ -21,3 +21,6 @@ class CityMarketConfig:
     simulation_profile: dict[str, object]
     strategic_notes: tuple[str, ...]
     opportunity_price_range: tuple[int, int]
+    neighborhoods: tuple[dict[str, object], ...]
+    asset_rules: tuple[dict[str, object], ...]
+    macro_scenarios: tuple[dict[str, object], ...]

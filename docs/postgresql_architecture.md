@@ -27,6 +27,9 @@ Purpose:
 - hold canonical city configuration
 - store macro, zoning, transaction, demand, and risk logic
 - store neighborhood taxonomy, property types, benchmarks, and simulation defaults
+- store normalized neighborhood behavior in `city_neighborhoods`
+- store asset-specific transaction economics in `city_asset_rules`
+- store market regimes in `city_macro_scenarios`
 - snapshot evolving market conditions by daily cycle
 
 ### 2. Simulation execution
@@ -51,13 +54,14 @@ Purpose:
 
 ### 4. Opportunity universe
 
-Stored in `asset_opportunities`.
+Stored in `asset_opportunities`, linked back to `city_neighborhoods` when available.
 
 Purpose:
 
 - represent the daily investable inventory
 - keep structured scores, pricing, yield, zoning, and risk information
 - allow competition between agents on the same asset
+- preserve which city submarket generated each opportunity
 
 ### 5. Decision intelligence
 
@@ -115,6 +119,9 @@ The schema is indexed for likely MVP access paths:
 - top opportunities by `asset_opportunities.city_id + opportunity_score`
 - agent history by `decisions.agent_id + created_at`
 - strategy comparisons by `agents.city_id + strategy_type`
+- neighborhood scans by `city_neighborhoods.city_id + demand_score + supply_constraint_score`
+- asset rule lookup by `city_asset_rules.city_id + asset_type`
+- macro regime selection by `city_macro_scenarios.city_id + probability_weight`
 
 ## Near-Term Next Steps
 

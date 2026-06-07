@@ -118,6 +118,13 @@ class LearningSignalType(str, enum.Enum):
     MARKET_PATTERN = "market_pattern"
 
 
+class MacroScenarioName(str, enum.Enum):
+    BASELINE = "baseline"
+    UPSIDE = "upside"
+    DOWNSIDE = "downside"
+    STRESS = "stress"
+
+
 class CityModel(TimestampMixin, Base):
     __tablename__ = "cities"
 
@@ -144,6 +151,94 @@ class CityModel(TimestampMixin, Base):
     opportunities: Mapped[list["AssetOpportunity"]] = relationship(back_populates="city")
     market_snapshots: Mapped[list["MarketSnapshot"]] = relationship(back_populates="city")
     events: Mapped[list["SimulationEvent"]] = relationship(back_populates="city")
+    neighborhoods: Mapped[list["CityNeighborhood"]] = relationship(back_populates="city")
+    asset_rules: Mapped[list["CityAssetRule"]] = relationship(back_populates="city")
+    macro_scenarios: Mapped[list["CityMacroScenario"]] = relationship(back_populates="city")
+
+
+class CityNeighborhood(TimestampMixin, Base):
+    __tablename__ = "city_neighborhoods"
+    __table_args__ = (
+        UniqueConstraint("city_id", "slug", name="uq_city_neighborhoods_city_slug"),
+        Index("ix_city_neighborhoods_city_scores", "city_id", "demand_score", "supply_constraint_score"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    city_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cities.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    slug: Mapped[str] = mapped_column(String(140), nullable=False)
+    district: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    demand_score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    supply_constraint_score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    liquidity_score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    regulatory_friction_score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    price_index: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False)
+    rent_growth_bias: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False)
+    development_intensity: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    primary_asset_types: Mapped[list[str]] = mapped_column(ARRAY(String(length=32)), default=list, nullable=False)
+    demand_drivers: Mapped[list[str]] = mapped_column(ARRAY(String(length=120)), default=list, nullable=False)
+    risk_notes: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    city: Mapped["CityModel"] = relationship(back_populates="neighborhoods")
+    opportunities: Mapped[list["AssetOpportunity"]] = relationship(back_populates="neighborhood_ref")
+
+
+class CityAssetRule(TimestampMixin, Base):
+    __tablename__ = "city_asset_rules"
+    __table_args__ = (
+        UniqueConstraint("city_id", "asset_type", name="uq_city_asset_rules_city_asset_type"),
+        Index("ix_city_asset_rules_city_asset_type", "city_id", "asset_type"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    city_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cities.id", ondelete="CASCADE"), nullable=False)
+    asset_type: Mapped[AssetType] = mapped_column(Enum(AssetType, native_enum=False, length=32), nullable=False)
+    acquisition_friction_score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    zoning_friction_score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    transaction_tax_rate: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False)
+    closing_days_min: Mapped[int] = mapped_column(nullable=False)
+    closing_days_max: Mapped[int] = mapped_column(nullable=False)
+    base_yield_min: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False)
+    base_yield_max: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False)
+    appreciation_min: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False)
+    appreciation_max: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False)
+    liquidity_baseline: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    risk_baseline: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    leverage_max: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    renovation_uplift: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False)
+    regulatory_notes: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    city: Mapped["CityModel"] = relationship(back_populates="asset_rules")
+
+
+class CityMacroScenario(TimestampMixin, Base):
+    __tablename__ = "city_macro_scenarios"
+    __table_args__ = (
+        UniqueConstraint("city_id", "name", name="uq_city_macro_scenarios_city_name"),
+        Index("ix_city_macro_scenarios_city_probability", "city_id", "probability_weight"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    city_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cities.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[MacroScenarioName] = mapped_column(
+        Enum(MacroScenarioName, native_enum=False, length=32),
+        nullable=False,
+    )
+    interest_rate_pressure: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    capital_availability: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    construction_cost_pressure: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    employment_momentum: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    political_risk: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    currency_volatility: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    demand_multiplier: Mapped[Decimal] = mapped_column(Numeric(6, 4), nullable=False)
+    supply_pressure: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    probability_weight: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False)
+    scenario_notes: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    city: Mapped["CityModel"] = relationship(back_populates="macro_scenarios")
 
 
 class SimulationRun(TimestampMixin, Base):
@@ -240,6 +335,10 @@ class AssetOpportunity(TimestampMixin, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     city_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cities.id", ondelete="CASCADE"), nullable=False)
+    neighborhood_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("city_neighborhoods.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     simulation_run_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("simulation_runs.id", ondelete="SET NULL"),
         nullable=True,
@@ -261,6 +360,7 @@ class AssetOpportunity(TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     city: Mapped["CityModel"] = relationship(back_populates="opportunities")
+    neighborhood_ref: Mapped["CityNeighborhood | None"] = relationship(back_populates="opportunities")
     simulation_run: Mapped["SimulationRun | None"] = relationship(back_populates="opportunities")
     decisions: Mapped[list["DecisionResult"]] = relationship(back_populates="opportunity")
     positions: Mapped[list["PortfolioPosition"]] = relationship(back_populates="opportunity")

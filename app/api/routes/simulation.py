@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import require_admin
 from app.db.models import CityCode
 from app.db.session import get_db
 from app.repositories.cities import CityRepository
@@ -11,13 +12,13 @@ from app.services.simulation import SimulationService
 router = APIRouter(prefix="/simulation")
 
 
-@router.post("/seed")
+@router.post("/seed", dependencies=[Depends(require_admin)])
 def seed_simulation_data(session: Session = Depends(get_db)) -> dict[str, str]:
     seed_reference_data(session)
     return {"status": "seeded"}
 
 
-@router.post("/tick", response_model=list[SimulationTickResponse])
+@router.post("/tick", response_model=list[SimulationTickResponse], dependencies=[Depends(require_admin)])
 def run_simulation_tick(
     payload: SimulationTickRequest,
     session: Session = Depends(get_db),

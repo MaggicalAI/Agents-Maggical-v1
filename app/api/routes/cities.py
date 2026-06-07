@@ -9,7 +9,16 @@ from app.repositories.cities import CityRepository
 from app.repositories.decisions import DecisionRepository
 from app.repositories.opportunities import OpportunityRepository
 from app.schemas.api import CityCatalogEntry
-from app.schemas.simulation import CityDetailResponse, CitySummaryResponse, DecisionResponse, LeaderboardEntry, OpportunityResponse
+from app.schemas.simulation import (
+    CityAssetRuleResponse,
+    CityDetailResponse,
+    CityMacroScenarioResponse,
+    CityNeighborhoodResponse,
+    CitySummaryResponse,
+    DecisionResponse,
+    LeaderboardEntry,
+    OpportunityResponse,
+)
 
 router = APIRouter()
 
@@ -47,6 +56,63 @@ def city_detail(city: CityModel = Depends(get_city_by_id)) -> CityDetailResponse
         benchmark_profile=city.benchmark_profile,
         simulation_profile=city.simulation_profile,
         strategic_notes=city.strategic_notes,
+        neighborhoods=[
+            CityNeighborhoodResponse(
+                name=neighborhood.name,
+                slug=neighborhood.slug,
+                district=neighborhood.district,
+                demand_score=neighborhood.demand_score,
+                supply_constraint_score=neighborhood.supply_constraint_score,
+                liquidity_score=neighborhood.liquidity_score,
+                regulatory_friction_score=neighborhood.regulatory_friction_score,
+                price_index=neighborhood.price_index,
+                rent_growth_bias=neighborhood.rent_growth_bias,
+                development_intensity=neighborhood.development_intensity,
+                primary_asset_types=neighborhood.primary_asset_types,
+                demand_drivers=neighborhood.demand_drivers,
+                risk_notes=neighborhood.risk_notes,
+            )
+            for neighborhood in sorted(city.neighborhoods, key=lambda item: item.name)
+            if neighborhood.is_active
+        ],
+        asset_rules=[
+            CityAssetRuleResponse(
+                asset_type=rule.asset_type.value,
+                acquisition_friction_score=rule.acquisition_friction_score,
+                zoning_friction_score=rule.zoning_friction_score,
+                transaction_tax_rate=rule.transaction_tax_rate,
+                closing_days_min=rule.closing_days_min,
+                closing_days_max=rule.closing_days_max,
+                base_yield_min=rule.base_yield_min,
+                base_yield_max=rule.base_yield_max,
+                appreciation_min=rule.appreciation_min,
+                appreciation_max=rule.appreciation_max,
+                liquidity_baseline=rule.liquidity_baseline,
+                risk_baseline=rule.risk_baseline,
+                leverage_max=rule.leverage_max,
+                renovation_uplift=rule.renovation_uplift,
+                regulatory_notes=rule.regulatory_notes,
+            )
+            for rule in sorted(city.asset_rules, key=lambda item: item.asset_type.value)
+            if rule.is_active
+        ],
+        macro_scenarios=[
+            CityMacroScenarioResponse(
+                name=scenario.name.value,
+                interest_rate_pressure=scenario.interest_rate_pressure,
+                capital_availability=scenario.capital_availability,
+                construction_cost_pressure=scenario.construction_cost_pressure,
+                employment_momentum=scenario.employment_momentum,
+                political_risk=scenario.political_risk,
+                currency_volatility=scenario.currency_volatility,
+                demand_multiplier=scenario.demand_multiplier,
+                supply_pressure=scenario.supply_pressure,
+                probability_weight=scenario.probability_weight,
+                scenario_notes=scenario.scenario_notes,
+            )
+            for scenario in sorted(city.macro_scenarios, key=lambda item: item.name.value)
+            if scenario.is_active
+        ],
     )
 
 

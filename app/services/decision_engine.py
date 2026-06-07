@@ -165,11 +165,15 @@ class OpportunityScoringService:
     def _market_fit(self, opportunity: AssetOpportunity, snapshot: MarketSnapshot) -> Decimal:
         demand_key = f"{opportunity.asset_type.value}_demand"
         supply_key = f"{opportunity.asset_type.value}_supply"
-        demand = Decimal(str(snapshot.demand_signals.get(demand_key, snapshot.demand_signals.get("residential_demand", 0.5))))
-        supply = Decimal(str(snapshot.supply_signals.get(supply_key, snapshot.supply_signals.get("residential_supply", 0.5))))
+        snapshot_demand = Decimal(str(snapshot.demand_signals.get(demand_key, snapshot.demand_signals.get("residential_demand", 0.5))))
+        snapshot_supply = Decimal(str(snapshot.supply_signals.get(supply_key, snapshot.supply_signals.get("residential_supply", 0.5))))
+        opportunity_demand = Decimal(str(opportunity.opportunity_factors.get("demand_depth", snapshot_demand)))
+        opportunity_supply_tension = Decimal(str(opportunity.opportunity_factors.get("supply_tension", Decimal("1.0") - snapshot_supply)))
+        demand = (snapshot_demand * Decimal("0.58")) + (opportunity_demand * Decimal("0.42"))
+        supply_tension = ((Decimal("1.0") - snapshot_supply) * Decimal("0.55")) + (opportunity_supply_tension * Decimal("0.45"))
         capital_availability = Decimal(str(snapshot.macro_indicators.get("capital_availability", 0.5)))
         rate_pressure = Decimal(str(snapshot.macro_indicators.get("interest_rate_pressure", 0.5)))
-        return self._clamp((demand * Decimal("0.38")) + ((Decimal("1.0") - supply) * Decimal("0.24")) + (capital_availability * Decimal("0.22")) + ((Decimal("1.0") - rate_pressure) * Decimal("0.16")))
+        return self._clamp((demand * Decimal("0.38")) + (supply_tension * Decimal("0.24")) + (capital_availability * Decimal("0.22")) + ((Decimal("1.0") - rate_pressure) * Decimal("0.16")))
 
     def _select_action(
         self,

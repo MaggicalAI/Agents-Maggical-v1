@@ -12,8 +12,12 @@ from app.db.models import (
     AgentProfile,
     AssetOpportunity,
     AssetType,
+    CityAssetRule,
+    CityMacroScenario,
     CityModel,
+    CityNeighborhood,
     DecisionAction,
+    MacroScenarioName,
     PortfolioState,
     StrategyType,
 )
@@ -113,8 +117,15 @@ def seed_reference_data(session: Session) -> None:
             city.strategic_notes = list(config.strategic_notes)
             city.is_active = True
 
+        _ensure_neighborhoods(session, city, config.neighborhoods)
+        _ensure_asset_rules(session, city, config.asset_rules)
+        _ensure_macro_scenarios(session, city, config.macro_scenarios)
         _ensure_agents(session, city)
-        _ensure_opportunities(session, city)
+        _ensure_opportunities(
+            session,
+            city,
+            target_count=int(config.simulation_profile.get("daily_opportunity_target", 500)),
+        )
 
     session.commit()
 
@@ -170,13 +181,115 @@ def _ensure_agents(session: Session, city: CityModel, target_count: int = 100) -
         session.add(portfolio)
 
 
-def _ensure_opportunities(session: Session, city: CityModel, target_count: int = 250) -> None:
+def _ensure_neighborhoods(session: Session, city: CityModel, neighborhoods: tuple[dict[str, object], ...]) -> None:
+    for item in neighborhoods:
+        slug = _slugify(str(item["name"]))
+        neighborhood = session.scalar(
+            select(CityNeighborhood).where(CityNeighborhood.city_id == city.id, CityNeighborhood.slug == slug)
+        )
+        payload = {
+            "name": str(item["name"]),
+            "slug": slug,
+            "district": item.get("district"),
+            "demand_score": _decimal(item["demand_score"]),
+            "supply_constraint_score": _decimal(item["supply_constraint_score"]),
+            "liquidity_score": _decimal(item["liquidity_score"]),
+            "regulatory_friction_score": _decimal(item["regulatory_friction_score"]),
+            "price_index": _decimal(item["price_index"]),
+            "rent_growth_bias": _decimal(item["rent_growth_bias"]),
+            "development_intensity": _decimal(item["development_intensity"]),
+            "primary_asset_types": list(item.get("primary_asset_types", [])),
+            "demand_drivers": list(item.get("demand_drivers", [])),
+            "risk_notes": dict(item.get("risk_notes", {})),
+            "is_active": True,
+        }
+        if neighborhood is None:
+            session.add(CityNeighborhood(city_id=city.id, **payload))
+        else:
+            for key, value in payload.items():
+                setattr(neighborhood, key, value)
+    session.flush()
+
+
+def _ensure_asset_rules(session: Session, city: CityModel, asset_rules: tuple[dict[str, object], ...]) -> None:
+    for item in asset_rules:
+        asset_type = AssetType(str(item["asset_type"]))
+        rule = session.scalar(
+            select(CityAssetRule).where(CityAssetRule.city_id == city.id, CityAssetRule.asset_type == asset_type)
+        )
+        payload = {
+            "asset_type": asset_type,
+            "acquisition_friction_score": _decimal(item["acquisition_friction_score"]),
+            "zoning_friction_score": _decimal(item["zoning_friction_score"]),
+            "transaction_tax_rate": _decimal(item["transaction_tax_rate"]),
+            "closing_days_min": int(item["closing_days_min"]),
+            "closing_days_max": int(item["closing_days_max"]),
+            "base_yield_min": _decimal(item["base_yield_min"]),
+            "base_yield_max": _decimal(item["base_yield_max"]),
+            "appreciation_min": _decimal(item["appreciation_min"]),
+            "appreciation_max": _decimal(item["appreciation_max"]),
+            "liquidity_baseline": _decimal(item["liquidity_baseline"]),
+            "risk_baseline": _decimal(item["risk_baseline"]),
+            "leverage_max": _decimal(item["leverage_max"]),
+            "renovation_uplift": _decimal(item["renovation_uplift"]),
+            "regulatory_notes": dict(item.get("regulatory_notes", {})),
+            "is_active": True,
+        }
+        if rule is None:
+            session.add(CityAssetRule(city_id=city.id, **payload))
+        else:
+            for key, value in payload.items():
+                setattr(rule, key, value)
+    session.flush()
+
+
+def _ensure_macro_scenarios(session: Session, city: CityModel, scenarios: tuple[dict[str, object], ...]) -> None:
+    for item in scenarios:
+        scenario_name = MacroScenarioName(str(item["name"]))
+        scenario = session.scalar(
+            select(CityMacroScenario).where(CityMacroScenario.city_id == city.id, CityMacroScenario.name == scenario_name)
+        )
+        payload = {
+            "name": scenario_name,
+            "interest_rate_pressure": _decimal(item["interest_rate_pressure"]),
+            "capital_availability": _decimal(item["capital_availability"]),
+            "construction_cost_pressure": _decimal(item["construction_cost_pressure"]),
+            "employment_momentum": _decimal(item["employment_momentum"]),
+            "political_risk": _decimal(item["political_risk"]),
+            "currency_volatility": _decimal(item["currency_volatility"]),
+            "demand_multiplier": _decimal(item["demand_multiplier"]),
+            "supply_pressure": _decimal(item["supply_pressure"]),
+            "probability_weight": _decimal(item["probability_weight"]),
+            "scenario_notes": dict(item.get("scenario_notes", {})),
+            "is_active": True,
+        }
+        if scenario is None:
+            session.add(CityMacroScenario(city_id=city.id, **payload))
+        else:
+            for key, value in payload.items():
+                setattr(scenario, key, value)
+    session.flush()
+
+
+def _ensure_opportunities(session: Session, city: CityModel, target_count: int = 500) -> None:
     existing_count = session.scalar(select(func.count(AssetOpportunity.id)).where(AssetOpportunity.city_id == city.id)) or 0
     if existing_count and existing_count >= target_count:
         return
 
     rng = random.Random(f"{city.code.value}-opportunities")
-    neighborhoods = tuple(city.neighborhood_taxonomy)
+    neighborhoods = list(
+        session.scalars(
+            select(CityNeighborhood)
+            .where(CityNeighborhood.city_id == city.id, CityNeighborhood.is_active.is_(True))
+            .order_by(CityNeighborhood.name)
+        )
+    )
+    asset_rules = {
+        rule.asset_type: rule
+        for rule in session.scalars(
+            select(CityAssetRule).where(CityAssetRule.city_id == city.id, CityAssetRule.is_active.is_(True))
+        )
+    }
     min_price, max_price = city.simulation_profile.get("opportunity_price_range", city.benchmark_profile.get("price_range", [])) or (0, 0)
     if not min_price or not max_price:
         config = CITY_MARKET_CONFIGS[city.code]
@@ -184,20 +297,41 @@ def _ensure_opportunities(session: Session, city: CityModel, target_count: int =
     base_count = existing_count or 0
     for index in range(base_count, target_count):
         asset_type = ASSET_TYPE_ORDER[index % len(ASSET_TYPE_ORDER)]
+        rule = asset_rules.get(asset_type)
+        neighborhood = neighborhoods[index % len(neighborhoods)] if neighborhoods else None
         asking_price = Decimal(str(rng.randint(min_price, max_price)))
-        projected_yield = Decimal(f"{rng.uniform(0.025, 0.11):.4f}")
-        projected_appreciation = Decimal(f"{rng.uniform(0.020, 0.140):.4f}")
-        liquidity_score = Decimal(f"{rng.uniform(0.280, 0.920):.4f}")
-        risk_score = Decimal(f"{rng.uniform(0.180, 0.880):.4f}")
+        projected_yield = _random_decimal_between(
+            rng,
+            rule.base_yield_min if rule else Decimal("0.0250"),
+            rule.base_yield_max if rule else Decimal("0.1100"),
+        )
+        projected_appreciation = _random_decimal_between(
+            rng,
+            rule.appreciation_min if rule else Decimal("0.0200"),
+            rule.appreciation_max if rule else Decimal("0.1400"),
+        )
+        neighborhood_liquidity = neighborhood.liquidity_score if neighborhood else Decimal("0.6000")
+        neighborhood_risk = neighborhood.regulatory_friction_score if neighborhood else Decimal("0.5000")
+        liquidity_score = min(
+            Decimal("1.0000"),
+            ((rule.liquidity_baseline if rule else Decimal("0.6000")) * Decimal("0.70"))
+            + (neighborhood_liquidity * Decimal("0.30")),
+        ).quantize(Decimal("0.0001"))
+        risk_score = min(
+            Decimal("1.0000"),
+            ((rule.risk_baseline if rule else Decimal("0.5000")) * Decimal("0.70"))
+            + (neighborhood_risk * Decimal("0.30")),
+        ).quantize(Decimal("0.0001"))
         opportunity_score = (projected_yield * Decimal("160")) + (projected_appreciation * Decimal("180")) + (
             liquidity_score * Decimal("22")
         ) - (risk_score * Decimal("14"))
         opportunity = AssetOpportunity(
             city_id=city.id,
+            neighborhood_id=neighborhood.id if neighborhood else None,
             external_ref=f"{city.code.value}-opp-{index + 1:03d}",
             title=f"{city.name} {asset_type.value.replace('_', ' ').title()} Opportunity {index + 1:03d}",
             asset_type=asset_type,
-            neighborhood=neighborhoods[index % len(neighborhoods)],
+            neighborhood=neighborhood.name if neighborhood else None,
             currency=city.currency,
             asking_price=asking_price,
             projected_yield=projected_yield,
@@ -205,15 +339,19 @@ def _ensure_opportunities(session: Session, city: CityModel, target_count: int =
             liquidity_score=liquidity_score,
             risk_score=risk_score,
             opportunity_score=opportunity_score.quantize(Decimal("0.0001")),
-            zoning_flags={"needs_review": asset_type in {AssetType.LAND, AssetType.MIXED_USE}},
+            zoning_flags={
+                "needs_review": asset_type in {AssetType.LAND, AssetType.MIXED_USE},
+                "zoning_friction_score": float(rule.zoning_friction_score) if rule else None,
+            },
             opportunity_factors={
                 "rent_growth": float(projected_appreciation),
-                "supply_tension": round(rng.uniform(0.2, 0.9), 3),
-                "demand_depth": round(rng.uniform(0.3, 0.95), 3),
+                "supply_tension": float(neighborhood.supply_constraint_score) if neighborhood else round(rng.uniform(0.2, 0.9), 3),
+                "demand_depth": float(neighborhood.demand_score) if neighborhood else round(rng.uniform(0.3, 0.95), 3),
+                "transaction_tax_rate": float(rule.transaction_tax_rate) if rule else None,
             },
             availability_window={
                 "listing_age_days": rng.randint(3, 60),
-                "expected_close_days": rng.randint(20, 110),
+                "expected_close_days": rng.randint(rule.closing_days_min, rule.closing_days_max) if rule else rng.randint(20, 110),
             },
             is_active=True,
         )
@@ -226,3 +364,17 @@ def _random_capital(rng: random.Random, city_code: str) -> Decimal:
     if city_code == "london":
         return Decimal(str(rng.randint(1_500_000, 28_000_000)))
     return Decimal(str(rng.randint(8_000_000, 120_000_000)))
+
+
+def _slugify(value: str) -> str:
+    return value.lower().replace(" ", "-").replace("/", "-")
+
+
+def _decimal(value: object) -> Decimal:
+    return Decimal(str(value)).quantize(Decimal("0.0001"))
+
+
+def _random_decimal_between(rng: random.Random, low: Decimal, high: Decimal) -> Decimal:
+    low_float = float(low)
+    high_float = float(high)
+    return Decimal(f"{rng.uniform(low_float, high_float):.4f}")

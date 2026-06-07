@@ -42,6 +42,57 @@ class CityDetailResponse(BaseModel):
     benchmark_profile: dict[str, Any]
     simulation_profile: dict[str, Any]
     strategic_notes: list[str]
+    neighborhoods: list["CityNeighborhoodResponse"]
+    asset_rules: list["CityAssetRuleResponse"]
+    macro_scenarios: list["CityMacroScenarioResponse"]
+
+
+class CityNeighborhoodResponse(BaseModel):
+    name: str
+    slug: str
+    district: str | None
+    demand_score: Decimal
+    supply_constraint_score: Decimal
+    liquidity_score: Decimal
+    regulatory_friction_score: Decimal
+    price_index: Decimal
+    rent_growth_bias: Decimal
+    development_intensity: Decimal
+    primary_asset_types: list[str]
+    demand_drivers: list[str]
+    risk_notes: dict[str, Any]
+
+
+class CityAssetRuleResponse(BaseModel):
+    asset_type: str
+    acquisition_friction_score: Decimal
+    zoning_friction_score: Decimal
+    transaction_tax_rate: Decimal
+    closing_days_min: int
+    closing_days_max: int
+    base_yield_min: Decimal
+    base_yield_max: Decimal
+    appreciation_min: Decimal
+    appreciation_max: Decimal
+    liquidity_baseline: Decimal
+    risk_baseline: Decimal
+    leverage_max: Decimal
+    renovation_uplift: Decimal
+    regulatory_notes: dict[str, Any]
+
+
+class CityMacroScenarioResponse(BaseModel):
+    name: str
+    interest_rate_pressure: Decimal
+    capital_availability: Decimal
+    construction_cost_pressure: Decimal
+    employment_momentum: Decimal
+    political_risk: Decimal
+    currency_volatility: Decimal
+    demand_multiplier: Decimal
+    supply_pressure: Decimal
+    probability_weight: Decimal
+    scenario_notes: dict[str, Any]
 
 
 class OpportunityResponse(BaseModel):

@@ -11,6 +11,7 @@ from app.db.models import (
     AgentLearningSignal,
     AgentProfile,
     AssetOpportunity,
+    CityMacroScenario,
     CityModel,
     DecisionAction,
     DecisionResult,
@@ -96,27 +97,19 @@ class SimulationService:
         cycle_date: date,
         rng: random.Random,
     ) -> MarketSnapshot:
+        scenario = self._select_macro_scenario(city, rng)
+        macro_indicators = self._macro_indicators_from_scenario(scenario, rng)
+        supply_signals = self._supply_signals_from_city(city, scenario, rng)
+        demand_signals = self._demand_signals_from_city(city, scenario, rng)
         snapshot = MarketSnapshot(
             city_id=city.id,
             simulation_run_id=run.id,
             snapshot_date=cycle_date,
-            macro_indicators={
-                "interest_rate_pressure": round(rng.uniform(0.25, 0.85), 4),
-                "capital_availability": round(rng.uniform(0.30, 0.92), 4),
-                "construction_cost_pressure": round(rng.uniform(0.28, 0.88), 4),
-            },
-            supply_signals={
-                "land_supply": round(rng.uniform(0.15, 0.80), 4),
-                "residential_supply": round(rng.uniform(0.20, 0.88), 4),
-                "commercial_supply": round(rng.uniform(0.18, 0.84), 4),
-            },
-            demand_signals={
-                "residential_demand": round(rng.uniform(0.30, 0.95), 4),
-                "office_recovery": round(rng.uniform(0.15, 0.70), 4),
-                "logistics_demand": round(rng.uniform(0.25, 0.90), 4),
-            },
-            benchmark_return=Decimal(f"{rng.uniform(-0.02, 0.06):.4f}"),
-            volatility_index=Decimal(f"{rng.uniform(0.12, 0.44):.4f}"),
+            macro_indicators=macro_indicators,
+            supply_signals=supply_signals,
+            demand_signals=demand_signals,
+            benchmark_return=self._benchmark_return_from_scenario(scenario, rng),
+            volatility_index=self._volatility_from_scenario(scenario, rng),
             data_freshness_at=datetime.now(timezone.utc),
         )
         self.session.add(snapshot)
@@ -130,10 +123,114 @@ class SimulationService:
             payload={
                 "snapshot_date": cycle_date.isoformat(),
                 "macro_indicators": snapshot.macro_indicators,
+                "macro_scenario": scenario.name.value if scenario else "synthetic",
             },
         )
         self.session.add(event)
         return snapshot
+
+    def _select_macro_scenario(self, city: CityModel, rng: random.Random) -> CityMacroScenario | None:
+        scenarios = [scenario for scenario in city.macro_scenarios if scenario.is_active]
+        if not scenarios:
+            return None
+
+        threshold = Decimal(str(rng.random()))
+        cumulative = Decimal("0.0000")
+        for scenario in sorted(scenarios, key=lambda item: item.name.value):
+            cumulative += scenario.probability_weight
+            if threshold <= cumulative:
+                return scenario
+        return scenarios[-1]
+
+    def _macro_indicators_from_scenario(
+        self,
+        scenario: CityMacroScenario | None,
+        rng: random.Random,
+    ) -> dict[str, float | str]:
+        if scenario is None:
+            return {
+                "interest_rate_pressure": round(rng.uniform(0.25, 0.85), 4),
+                "capital_availability": round(rng.uniform(0.30, 0.92), 4),
+                "construction_cost_pressure": round(rng.uniform(0.28, 0.88), 4),
+                "scenario": "synthetic",
+            }
+        return {
+            "interest_rate_pressure": self._jitter(scenario.interest_rate_pressure, rng),
+            "capital_availability": self._jitter(scenario.capital_availability, rng),
+            "construction_cost_pressure": self._jitter(scenario.construction_cost_pressure, rng),
+            "employment_momentum": self._jitter(scenario.employment_momentum, rng),
+            "political_risk": self._jitter(scenario.political_risk, rng),
+            "currency_volatility": self._jitter(scenario.currency_volatility, rng),
+            "scenario": scenario.name.value,
+        }
+
+    def _supply_signals_from_city(
+        self,
+        city: CityModel,
+        scenario: CityMacroScenario | None,
+        rng: random.Random,
+    ) -> dict[str, float]:
+        neighborhoods = [neighborhood for neighborhood in city.neighborhoods if neighborhood.is_active]
+        avg_constraint = self._average([item.supply_constraint_score for item in neighborhoods], Decimal("0.6000"))
+        supply_pressure = scenario.supply_pressure if scenario else Decimal("0.6000")
+        base_tightness = (avg_constraint * Decimal("0.55")) + (supply_pressure * Decimal("0.45"))
+        return {
+            "land_supply": self._jitter(Decimal("1.0000") - base_tightness + Decimal("0.0800"), rng),
+            "residential_supply": self._jitter(Decimal("1.0000") - base_tightness + Decimal("0.0200"), rng),
+            "rental_supply": self._jitter(Decimal("1.0000") - base_tightness, rng),
+            "commercial_supply": self._jitter(Decimal("1.0000") - base_tightness + Decimal("0.0600"), rng),
+            "industrial_supply": self._jitter(Decimal("1.0000") - base_tightness + Decimal("0.1000"), rng),
+            "mixed_use_supply": self._jitter(Decimal("1.0000") - base_tightness + Decimal("0.0300"), rng),
+        }
+
+    def _demand_signals_from_city(
+        self,
+        city: CityModel,
+        scenario: CityMacroScenario | None,
+        rng: random.Random,
+    ) -> dict[str, float]:
+        neighborhoods = [neighborhood for neighborhood in city.neighborhoods if neighborhood.is_active]
+        avg_demand = self._average([item.demand_score for item in neighborhoods], Decimal("0.6500"))
+        demand_multiplier = scenario.demand_multiplier if scenario else Decimal("1.0000")
+        base_demand = min(Decimal("1.0000"), avg_demand * demand_multiplier)
+        return {
+            "land_demand": self._jitter(base_demand - Decimal("0.0700"), rng),
+            "residential_demand": self._jitter(base_demand + Decimal("0.0300"), rng),
+            "rental_demand": self._jitter(base_demand + Decimal("0.0500"), rng),
+            "commercial_demand": self._jitter(base_demand - Decimal("0.0300"), rng),
+            "industrial_demand": self._jitter(base_demand - Decimal("0.0100"), rng),
+            "mixed_use_demand": self._jitter(base_demand + Decimal("0.0100"), rng),
+            "office_recovery": self._jitter(base_demand - Decimal("0.0800"), rng),
+            "logistics_demand": self._jitter(base_demand, rng),
+        }
+
+    def _benchmark_return_from_scenario(self, scenario: CityMacroScenario | None, rng: random.Random) -> Decimal:
+        if scenario is None:
+            return Decimal(f"{rng.uniform(-0.02, 0.06):.4f}")
+        return ((scenario.demand_multiplier - Decimal("1.0000")) * Decimal("0.1800") + Decimal("0.0300")).quantize(
+            Decimal("0.0001")
+        )
+
+    def _volatility_from_scenario(self, scenario: CityMacroScenario | None, rng: random.Random) -> Decimal:
+        if scenario is None:
+            return Decimal(f"{rng.uniform(0.12, 0.44):.4f}")
+        volatility = (
+            scenario.interest_rate_pressure * Decimal("0.28")
+            + scenario.political_risk * Decimal("0.32")
+            + scenario.currency_volatility * Decimal("0.20")
+            + scenario.construction_cost_pressure * Decimal("0.20")
+        )
+        return volatility.quantize(Decimal("0.0001"))
+
+    def _jitter(self, value: Decimal, rng: random.Random, width: Decimal = Decimal("0.0350")) -> float:
+        jittered = value + Decimal(f"{rng.uniform(-float(width), float(width)):.4f}")
+        clamped = min(Decimal("1.0000"), max(Decimal("0.0000"), jittered))
+        return float(clamped.quantize(Decimal("0.0001")))
+
+    def _average(self, values: list[Decimal], fallback: Decimal) -> Decimal:
+        if not values:
+            return fallback
+        return sum(values, Decimal("0.0000")) / Decimal(len(values))
 
     def _build_candidates(
         self,
